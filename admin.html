@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zenith Mock · Admin</title>
+<style>
+:root{--bg:#f2f7ff;--card:#fff;--tx:#0d2348;--mu:#50648a;--ac:#1456c8;--bd:#cfddf5;--ok:#1d7a46;--bad:#c0392b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif}.w{max-width:1150px;margin:0 auto;padding:16px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}h1,h2{margin:0 0 10px}h2{font-size:18px}
+input,button{font:inherit;padding:9px 12px;border-radius:9px;border:1px solid var(--bd)}input{background:#fff;color:var(--tx)}button{background:var(--ac);color:#fff;border:0;cursor:pointer}button.s{background:#e3eefe;color:var(--ac)}button:disabled{opacity:.5}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--bd);font-size:14px;vertical-align:top}th{color:var(--mu);font-weight:600}.x{overflow-x:auto}
+.p{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}.L{background:#d9f5e5;color:var(--ok)}.I{background:#fdecc8;color:#8a5a00}.S{background:#e3eefe;color:var(--ac)}
+.r{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.r label{display:block;font-size:13px;color:var(--mu);margin-bottom:3px}.mu{color:var(--mu)}.bad{color:var(--bad)}.hide{display:none}
+#log{max-height:240px;overflow:auto;font-size:13px}#log div{padding:3px 0;border-bottom:1px solid var(--bd)}details{margin-top:6px}
+</style></head><body><div class="w">
+<div id="lg" class="c" style="max-width:380px;margin:60px auto"><h1>Admin login</h1><p><input id="u" placeholder="Username" style="width:100%"></p><p><input id="p" type="password" placeholder="Password" style="width:100%" onkeydown="if(event.key=='Enter')login()"></p><p class="bad" id="le"></p><button onclick="login()">Log in</button></div>
+<div id="dash" class="hide">
+<div class="c r" style="justify-content:space-between"><h1 style="margin:0">Zenith Mock · Admin</h1><span><span id="cnt" class="mu"></span> <button class="s" onclick="logout()">Log out</button></span></div>
+<div class="c"><h2>Students (live)</h2><div class="x"><table id="st"></table></div></div>
+<div class="c"><h2>Activity log</h2><div id="log"></div></div>
+<div class="c"><h2>Add a new case (Gemini writes the questions)</h2>
+<div class="r"><div><label>Title</label><input id="gt" placeholder="Case name"></div><div><label>Case PDF (max 15 MB)</label><input id="gf" type="file" accept="application/pdf"></div><div><label>Opens</label><input id="gs" type="datetime-local"></div><div><label>Closes</label><input id="ge" type="datetime-local"></div><button id="gb" onclick="gen()">Generate</button></div>
+<p class="mu" id="gm">Leave the dates empty to keep it open all the time. Generation takes up to a minute.</p></div>
+<div class="c"><h2>Exam PINs</h2><p class="mu">Each student needs a unique 6-digit PIN to start. A PIN works once. Paste emails (one per line) to lock each PIN to a student, or leave empty and enter a number.</p>
+<div class="r"><div><label>Exam</label><select id="pe" onchange="drawPins()" style="padding:9px;border-radius:9px;border:1px solid var(--bd)"></select></div><div><label>Student emails (optional)</label><textarea id="pm" rows="3" style="width:260px;font:inherit;padding:8px;border-radius:9px;border:1px solid var(--bd)"></textarea></div><div><label>Or how many</label><input id="pc" type="number" min="1" max="500" style="width:90px"></div><button onclick="mkPins()">Generate PINs</button><button class="s" onclick="csv()">Download CSV</button></div><p class="mu" id="pmsg"></p><div class="x"><table id="pt"></table></div></div>
+<div class="c"><h2>Exams and schedule</h2><div class="x"><table id="ex"></table></div></div>
+</div></div>
+<script>
+const $=i=>document.getElementById(i),E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");let S=null,skew=0,es;
+async function api(u,b){const r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});const j=await r.json().catch(()=>({}));if(r.status==401&&u!="/admin/login")showLogin();if(!r.ok)throw new Error(j.error||"Error");return j}
+function showLogin(){$("lg").classList.remove("hide");$("dash").classList.add("hide");if(es)es.close()}
+async function login(){try{await api("/admin/login",{u:$("u").value.trim(),p:$("p").value});$("p").value="";init()}catch(e){$("le").textContent=e.message}}
+async function logout(){await api("/admin/logout",{});showLogin()}
+function init(){$("lg").classList.add("hide");$("dash").classList.remove("hide");if(es)es.close();es=new EventSource("/admin/api/stream");es.onmessage=m=>{S=JSON.parse(m.data);skew=S.now-Date.now();draw()};es.onerror=()=>{es.close();setTimeout(()=>api("/admin/api/state").then(init).catch(()=>{}),3000)}}
+const ago=ms=>ms<60000?Math.round(ms/1000)+"s":Math.round(ms/60000)+"m",fmt=s=>Math.floor(s/60)+":"+String(s%60).padStart(2,"0"),loc=t=>t?new Date(t).toLocaleString():"–";
+function drawPins(){if(!S)return;const sel=$("pe"),k=S.exams.map(e=>e.id+e.title).join();if(sel.dataset.k!==k){const v=sel.value;sel.innerHTML=S.exams.map(e=>`<option value="${e.id}">${E(e.title)}</option>`).join("");sel.dataset.k=k;if(v)sel.value=v}
+const ps=S.pins.filter(p=>p.examId==sel.value);$("pt").innerHTML="<tr><th>PIN</th><th>Email</th><th>Status</th><th></th></tr>"+(ps.map(p=>`<tr><td><b>${p.code}</b></td><td>${E(p.email||"any (set at first use)")}</td><td>${p.used?"Used by "+E(p.name||""):"Unused"}</td><td>${p.used?`<button class="s" onclick="pin('${p.code}')">Reset</button> `:""}<button class="s" onclick="pin('${p.code}',1)">Delete</button></td></tr>`).join("")||"<tr><td class='mu'>No PINs for this exam yet.</td></tr>")}
+async function mkPins(){const m=$("pmsg");try{const r=await api("/admin/api/pins",{examId:$("pe").value,emails:$("pm").value.split(/[\n,;]+/),count:+$("pc").value});m.textContent=r.n+" PINs created.";$("pm").value="";$("pc").value=""}catch(e){m.textContent=e.message}}
+async function pin(code,del){await api("/admin/api/pin",{code,del})}
+function csv(){const t=S.exams.find(e=>e.id==$("pe").value),r=["PIN,Email,Status"].concat(S.pins.filter(p=>p.examId==$("pe").value).map(p=>[p.code,p.email||"",p.used?"used":"unused"].join(",")));const u=URL.createObjectURL(new Blob([r.join("\n")],{type:"text/csv"})),l=document.createElement("a");l.href=u;l.download=(t?t.title:"exam")+"-pins.csv";l.click()}
+function draw(){if(!S)return;drawPins();const n=Date.now()+skew;const live=S.sessions.filter(s=>s.ph!="submitted"&&n-s.last<25000).length;$("cnt").textContent=live+" live now";
+$("st").innerHTML="<tr><th>Name</th><th>Email</th><th>Status</th><th>Level</th><th>Question</th><th>Attempted</th><th>Full-screen exits</th><th>Time left</th><th>Score</th><th>Last seen</th></tr>"+S.sessions.slice().sort((a,b)=>b.started-a.started).map(s=>{const sub=s.ph=="submitted",lv=!sub&&n-s.last<25000;return`<tr><td>${E(s.name)}</td><td>${E(s.email)}</td><td><span class="p ${sub?"S":lv?"L":"I"}">${sub?"Submitted":lv?"Live · "+E(s.ph):"Idle"}</span></td><td>${s.lvl||"–"}</td><td>${s.q}</td><td>${s.att}</td><td>${s.fsx}</td><td>${sub?"–":fmt(s.left)}</td><td>${sub?s.score+"/"+s.max:"–"}</td><td>${ago(n-s.last)} ago</td></tr>`}).join("")||"<tr><td class='mu'>No students yet.</td></tr>";
+$("log").innerHTML=S.log.slice().reverse().map(l=>`<div><span class="mu">${new Date(l.t).toLocaleTimeString()}</span> <b>${E(l.who)}</b> ${E(l.msg)}</div>`).join("");
+const op=e=>e.enabled&&(!e.start||n>=Date.parse(e.start))&&(!e.end||n<=Date.parse(e.end));if(sig==(sig=JSON.stringify(S.exams.map(e=>[e,op(e)]))))return;$("ex").innerHTML="<tr><th>Title</th><th>Questions</th><th>Opens</th><th>Closes</th><th>Status</th><th></th></tr>"+S.exams.map(e=>`<tr><td><b>${E(e.title)}</b><details data-id="${e.id}" ontoggle="peek(this)"><summary class="mu">View questions</summary><div></div></details></td><td>${e.n}</td><td><input type="datetime-local" id="s${e.id}" value="${tl(e.start)}"></td><td><input type="datetime-local" id="e${e.id}" value="${tl(e.end)}"></td><td><span class="p ${op(e)?"L":"I"}">${op(e)?"Open now":e.enabled?"Scheduled":"Disabled"}</span></td><td><button onclick="sched('${e.id}')">Save</button> <button class="s" onclick="tog('${e.id}',${!e.enabled})">${e.enabled?"Disable":"Enable"}</button> <button class="s" onclick="del('${e.id}')">Delete</button></td></tr>`).join("")}
+const tl=t=>{if(!t)return"";const d=new Date(t);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)},iso=v=>v?new Date(v).toISOString():null;
+let sig="";setInterval(()=>{if(S&&!document.activeElement.matches("input"))draw()},5000);
+async function peek(d){if(!d.open||d.dataset.done)return;d.dataset.done=1;const e=await api("/admin/api/exam/"+d.dataset.id);d.lastChild.innerHTML=e.questions.map((q,i)=>`<p><b>${i+1}. [L${q.s+1}]</b> ${E(q.q)}<br><span class="ok">${q.t=="m"?"✔ "+E(q.o[0])+" <span class='mu'>| "+q.o.slice(1).map(E).join(" | ")+"</span>":"Answer: "+E(q.ans)+" "+E(q.u)}</span></p>`).join("")}
+async function sched(id){try{await api("/admin/api/exam",{id,start:iso($("s"+id).value),end:iso($("e"+id).value)});alert("Schedule saved")}catch(e){alert(e.message)}}
+async function tog(id,v){await api("/admin/api/exam",{id,enabled:v})}
+async function del(id){if(confirm("Delete this exam?"))try{await api("/admin/api/exam",{id,del:1})}catch(e){alert(e.message)}}
+async function gen(){const f=$("gf").files[0],m=$("gm");if(!f)return m.textContent="Choose a PDF first.";if(f.size>15e6)return m.textContent="PDF is over 15 MB.";
+const s=iso($("gs").value),e=iso($("ge").value);if(s&&e&&e<=s)return m.textContent="Closing time must be after opening time.";
+$("gb").disabled=true;m.textContent="Generating questions with Gemini…";
+try{const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]);r.onerror=no;r.readAsDataURL(f)});
+const r=await api("/admin/api/generate",{title:$("gt").value,pdf:b64,start:s,end:e});m.textContent="Done: "+r.n+" questions created. Check them under “View questions” below."}catch(x){m.textContent=x.message}$("gb").disabled=false}
+api("/admin/api/state").then(init).catch(()=>{});
+</script></body></html>
