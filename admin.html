@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 <div class="c"><h2>Students (live)</h2><div class="x"><table id="st"></table></div></div>
 <div class="c"><h2>Activity log</h2><div id="log"></div></div>
 <div class="c"><h2>Add a new case (Gemini writes the questions)</h2>
-<div class="r"><div><label>Title</label><input id="gt" placeholder="Case name"></div><div><label>Case PDF (max 15 MB)</label><input id="gf" type="file" accept="application/pdf"></div><div><label>Opens</label><input id="gs" type="datetime-local"></div><div><label>Closes</label><input id="ge" type="datetime-local"></div><button id="gb" onclick="gen()">Generate</button></div>
+<div class="r"><div><label>Title</label><input id="gt" placeholder="Case name"></div><div><label>Case PDF or .txt (max 15 MB)</label><input id="gf" type="file" accept="application/pdf,.pdf,.txt,text/plain"></div><div><label>Opens</label><input id="gs" type="datetime-local"></div><div><label>Closes</label><input id="ge" type="datetime-local"></div><button id="gb" onclick="gen()">Generate</button><button class="s" onclick="aitest()">Test AI connection</button></div>
 <p class="mu" id="gm">Leave the dates empty to keep it open all the time. Generation takes up to a minute.</p></div>
 <div class="c"><h2>Exam PINs</h2><p class="mu">Each student needs a unique 6-digit PIN to start. A PIN works once. Paste emails (one per line) to lock each PIN to a student, or leave empty and enter a number.</p>
 <div class="r"><div><label>Exam</label><select id="pe" onchange="drawPins()" style="padding:9px;border-radius:9px;border:1px solid var(--bd)"></select></div><div><label>Student emails (optional)</label><textarea id="pm" rows="3" style="width:260px;font:inherit;padding:8px;border-radius:9px;border:1px solid var(--bd)"></textarea></div><div><label>Or how many</label><input id="pc" type="number" min="1" max="500" style="width:90px"></div><button onclick="mkPins()">Generate PINs</button><button class="s" onclick="csv()">Download CSV</button></div><p class="mu" id="pmsg"></p><div class="x"><table id="pt"></table></div></div>
@@ -44,10 +44,11 @@ async function peek(d){if(!d.open||d.dataset.done)return;d.dataset.done=1;const 
 async function sched(id){try{await api("/admin/api/exam",{id,start:iso($("s"+id).value),end:iso($("e"+id).value)});alert("Schedule saved")}catch(e){alert(e.message)}}
 async function tog(id,v){await api("/admin/api/exam",{id,enabled:v})}
 async function del(id){if(confirm("Delete this exam?"))try{await api("/admin/api/exam",{id,del:1})}catch(e){alert(e.message)}}
-async function gen(){const f=$("gf").files[0],m=$("gm");if(!f)return m.textContent="Choose a PDF first.";if(f.size>15e6)return m.textContent="PDF is over 15 MB.";
+async function aitest(){const m=$("gm");m.textContent="Testing…";try{const r=await api("/admin/api/aitest",{});m.textContent="AI is working via "+r.via+" (reply: "+r.reply+")."}catch(e){m.textContent="AI test failed: "+e.message}}
+async function gen(){const f=$("gf").files[0],m=$("gm");if(!f)return m.textContent="Choose a PDF or text file first.";if(f.size>15e6)return m.textContent="File is over 15 MB.";
 const s=iso($("gs").value),e=iso($("ge").value);if(s&&e&&e<=s)return m.textContent="Closing time must be after opening time.";
 $("gb").disabled=true;m.textContent="Generating questions with Gemini…";
-try{const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]);r.onerror=no;r.readAsDataURL(f)});
-const r=await api("/admin/api/generate",{title:$("gt").value,pdf:b64,start:s,end:e});m.textContent="Done: "+r.n+" questions created. Check them under “View questions” below."}catch(x){m.textContent=x.message}$("gb").disabled=false}
+try{const txt=/\.txt$/i.test(f.name),b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(txt?r.result:r.result.split(",")[1]);r.onerror=no;txt?r.readAsText(f):r.readAsDataURL(f)});
+const r=await api("/admin/api/generate",{title:$("gt").value,...(txt?{text:b64}:{pdf:b64}),start:s,end:e});m.textContent="Done: "+r.n+" questions created. Check them under “View questions” below."}catch(x){m.textContent=x.message}$("gb").disabled=false}
 api("/admin/api/state").then(init).catch(()=>{});
 </script></body></html>
